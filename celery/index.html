@@ -1,0 +1,771 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Celery from the Ground Up</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Schibsted+Grotesk:wght@500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<style>
+/* Layout: one reading column (prose held near 68ch; tables, code and diagrams use the full column) beside a sticky contents rail on wide screens. Same system as the other tech docs, with a celery-green accent. */
+:root{
+  --bg:#F4F6F4;
+  --surface:#FFFFFF;
+  --ink:#17211B;
+  --muted:#5A6B61;
+  --rule:#D8E0DA;
+  --accent:#2E6B45;
+  --accent-soft:#E2EFE6;
+  --wild:#A54D07;
+  --wild-soft:#FBEADB;
+  --code-bg:#ECF1ED;
+  --f-display:"Schibsted Grotesk","Helvetica Neue",Arial,sans-serif;
+  --f-body:"Source Serif 4",Georgia,"Times New Roman",serif;
+  --f-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1411; --surface:#141D18; --ink:#E2EAE5; --muted:#95A79C; --rule:#27352D;
+    --accent:#7CC796; --accent-soft:#15301F; --wild:#F0A55B; --wild-soft:#36240F; --code-bg:#18231D;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1411; --surface:#141D18; --ink:#E2EAE5; --muted:#95A79C; --rule:#27352D;
+  --accent:#7CC796; --accent-soft:#15301F; --wild:#F0A55B; --wild-soft:#36240F; --code-bg:#18231D;
+  color-scheme:dark;
+}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:var(--f-body);font-size:17px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  -webkit-font-smoothing:antialiased;
+}
+.layout{
+  max-width:1140px;margin:0 auto;padding-block:56px 120px;
+  display:grid;grid-template-columns:minmax(0,1fr);gap:40px;
+  grid-template-areas:"head" "toc" "main";
+}
+@media (min-width:1080px){
+  .layout{grid-template-columns:200px minmax(0,1fr);column-gap:64px;row-gap:48px;grid-template-areas:". head" "toc main"}
+}
+.head{grid-area:head;min-width:0;max-width:780px}
+main{grid-area:main;min-width:0;max-width:780px}
+
+.eyebrow,.part{font-family:var(--f-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(34px,5.4vw,52px);font-weight:700;letter-spacing:-.02em}
+.lede{font-size:20px;line-height:1.55;color:var(--ink);max-width:62ch;margin:18px 0 0}
+.meta{display:flex;flex-wrap:wrap;gap:12px 32px;margin:24px 0 0;padding:16px 0 0;border-top:1px solid var(--rule);font-family:var(--f-display);font-size:14px}
+.meta div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.meta dt{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.meta dd{margin:0}
+
+.toc{grid-area:toc;font-family:var(--f-display);font-size:14.5px;min-width:0}
+.toc p{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+.toc ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.toc a{display:flex;gap:10px;padding:5px 8px;margin-left:-8px;border-radius:6px;color:var(--muted);text-decoration:none;line-height:1.3}
+.toc a span{font-family:var(--f-mono);font-size:12px;min-width:1.6em;color:var(--muted);padding-top:1px}
+.toc a:hover{color:var(--ink);background:var(--surface)}
+.toc a.on{color:var(--accent);font-weight:600}
+.toc a.on span{color:var(--accent)}
+@media (max-width:1079px){
+  .toc{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:16px 18px}
+  .toc ol{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));column-gap:16px}
+}
+@media (min-width:1080px){
+  .toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 28px);align-self:start}
+}
+
+main > section{padding-top:56px;margin-top:56px;border-top:1px solid var(--rule)}
+main > section:first-child{margin-top:0;padding-top:0;border-top:0}
+h2{font-size:clamp(26px,3.4vw,32px);font-weight:700;letter-spacing:-.01em;margin-bottom:18px}
+h3{font-size:21px;font-weight:600;margin:40px 0 12px}
+p,ul,ol.steps{max-width:68ch}
+p{margin:0 0 16px}
+ul,ol.steps{margin:0 0 18px;padding-left:1.3em}
+li{margin:0 0 8px}
+li::marker{color:var(--muted)}
+strong{font-weight:600}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+code{font-family:var(--f-mono);font-size:.84em;background:var(--code-bg);padding:.12em .36em;border-radius:4px;white-space:nowrap}
+
+pre{font-family:var(--f-mono);font-size:13.5px;line-height:1.6;background:var(--code-bg);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;margin:0 0 20px;overflow-x:auto;tab-size:4}
+pre code{background:none;padding:0;font-size:inherit;white-space:pre}
+.c{color:var(--muted)}
+.fname{font-family:var(--f-mono);font-size:12px;color:var(--muted);margin:0 0 6px}
+
+.tw{overflow-x:auto;margin:0 0 22px;border:1px solid var(--rule);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-family:var(--f-display);font-size:15px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--rule)}
+th{font-size:12px;font-family:var(--f-mono);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}
+td:first-child{white-space:nowrap;font-weight:600}
+td code{white-space:nowrap}
+.tw.free td:first-child{white-space:normal}
+
+.qa{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:20px 22px 8px;margin:28px 0;scroll-margin-top:24px}
+.qa-label{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 8px}
+.qa-q{font-family:var(--f-display);font-size:18.5px;font-weight:600;line-height:1.4;margin:0 0 12px;max-width:none}
+.qa-a > :last-child{margin-bottom:12px}
+
+.def,.note{border-radius:12px;padding:18px 22px 4px;margin:24px 0}
+.def{background:var(--accent-soft)}
+.note{background:var(--wild-soft)}
+.box-label{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 8px}
+.def .box-label{color:var(--accent)}
+.note .box-label{color:var(--wild)}
+
+.fig{margin:28px 0}
+.fig-scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:16px}
+.fig svg{display:block;width:100%;min-width:640px;height:auto;color:var(--ink)}
+figcaption{font-family:var(--f-display);font-size:14px;line-height:1.5;color:var(--muted);margin-top:10px;max-width:72ch}
+.d-box{fill:var(--bg);stroke:var(--rule);stroke-width:1.2}
+.d-row{fill:var(--surface);stroke:var(--rule)}
+.d-hot{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4}
+.d-proc{fill:var(--accent);stroke:none}
+.d-t{font-family:var(--f-display);font-size:13px;fill:var(--ink)}
+.d-b{font-weight:700;font-size:14px}
+.d-m{font-family:var(--f-mono);font-size:11.5px;fill:var(--muted)}
+.d-ink{fill:var(--ink)}
+.d-l{stroke:var(--muted);stroke-width:1.5;fill:none}
+.d-la{stroke:var(--accent);stroke-width:1.8;fill:none}
+.d-ah{fill:var(--muted)}
+.d-aha{fill:var(--accent)}
+
+.model{counter-reset:m;list-style:none;padding:0;margin:0 0 24px;display:grid;gap:10px;max-width:68ch}
+.model li{counter-increment:m;display:grid;grid-template-columns:2em minmax(0,1fr);gap:8px;margin:0}
+.model li::before{content:counter(m);font-family:var(--f-mono);font-size:13px;color:var(--accent);padding-top:3px}
+.qlist{max-width:68ch}
+.qlist li{margin-bottom:10px}
+.foot{margin-top:64px;padding-top:16px;border-top:1px solid var(--rule);font-family:var(--f-display);font-size:13.5px;color:var(--muted)}
+
+@media (max-width:600px){
+  body{font-size:16.5px}
+  .lede{font-size:18px}
+  .qa{padding:16px 16px 6px}
+  .def,.note{padding:16px 16px 4px}
+  .fig-scroll{padding:10px}
+}
+</style>
+
+<div class="layout">
+
+<header class="head">
+  <p class="eyebrow">Tech doc · Celery 5.x</p>
+  <h1>Celery from the Ground Up</h1>
+  <p class="lede">A tutorial to read from top to bottom. It starts with the problem Celery solves and the entities involved, follows one task from the call to the result, builds a small project, and ends with how the pieces are deployed and kept reliable.</p>
+  <dl class="meta">
+    <div><dt>Assumes</dt><dd>You know Python and Redis</dd></div>
+    <div><dt>Code</dt><dd>Python, Celery 5 with a Redis broker</dd></div>
+    <div><dt>Running example</dt><dd><code>send_email</code>, <code>resize_image</code>, <code>cleanup</code> in a package <code>proj</code></dd></div>
+  </dl>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <p>Contents</p>
+  <ol>
+    <li><a href="#problem"><span>1</span>The problem</a></li>
+    <li><a href="#entities"><span>2</span>The entities</a></li>
+    <li><a href="#life"><span>3</span>One task's life</a></li>
+    <li><a href="#unit"><span>4</span>A task is one unit</a></li>
+    <li><a href="#project"><span>5</span>A first project</a></li>
+    <li><a href="#routing"><span>6</span>Queues and routing</a></li>
+    <li><a href="#brokers"><span>7</span>Where queues live</a></li>
+    <li><a href="#beat"><span>8</span>Beat: periodic tasks</a></li>
+    <li><a href="#canvas"><span>9</span>Chains, groups and chords</a></li>
+    <li><a href="#deploy"><span>10</span>Deployments</a></li>
+    <li><a href="#reliability"><span>11</span>Reliability</a></li>
+    <li><a href="#summary"><span>12</span>The model, and all questions</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<!-- ============ PART 1 ============ -->
+<section id="problem">
+  <p class="part">Part 1</p>
+  <h2>The problem: work that shouldn't run inside the request</h2>
+  <p>Some work shouldn't run while a user waits for a response: sending an email, resizing an image, calling a slow third-party API. It takes seconds, it can fail and need another try, and if the web process restarts halfway through, the work is lost.</p>
+  <p>The usual fix is a <strong>task queue</strong>. The web process writes a short description of the work onto a queue and answers the user right away. Separate processes take work off the queue and do it, at their own pace, and can try again when something fails.</p>
+  <p><strong>Celery is a task queue for Python.</strong> You write ordinary Python functions. Celery turns a call to one of them into a message, and another process, usually on another machine, runs the function.</p>
+</section>
+
+<!-- ============ PART 2 ============ -->
+<section id="entities">
+  <p class="part">Part 2</p>
+  <h2>The entities</h2>
+  <p>These are the nouns of Celery. Every later part is built from them.</p>
+
+  <figure class="fig" id="fig-overview">
+    <div class="fig-scroll">
+      <svg viewBox="0 0 760 330" role="img" aria-label="A producer and Celery Beat publish task messages to a broker, which holds three queues: default, emails and heavy. Worker general reads default and emails with 8 pool processes. Worker heavy reads heavy with 2 pool processes. Workers write results to a result backend.">
+        <defs>
+          <marker id="m-mute" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="d-ah"/></marker>
+          <marker id="m-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="d-aha"/></marker>
+        </defs>
+        <!-- producer -->
+        <rect x="16" y="34" width="150" height="58" rx="8" class="d-box"/>
+        <text x="91" y="59" class="d-t d-b" text-anchor="middle">producer</text>
+        <text x="91" y="78" class="d-m" text-anchor="middle">your app</text>
+        <line x1="166" y1="63" x2="247" y2="63" class="d-l" marker-end="url(#m-mute)"/>
+        <text x="207" y="42" class="d-m" text-anchor="middle">task</text>
+        <text x="207" y="55" class="d-m" text-anchor="middle">message</text>
+        <!-- beat -->
+        <rect x="16" y="184" width="150" height="58" rx="8" class="d-box"/>
+        <text x="91" y="209" class="d-t d-b" text-anchor="middle">Celery Beat</text>
+        <text x="91" y="228" class="d-m" text-anchor="middle">celery beat</text>
+        <line x1="166" y1="213" x2="247" y2="213" class="d-l" marker-end="url(#m-mute)"/>
+        <text x="207" y="192" class="d-m" text-anchor="middle">task</text>
+        <text x="207" y="205" class="d-m" text-anchor="middle">message</text>
+        <text x="207" y="231" class="d-m" text-anchor="middle">on schedule</text>
+        <!-- broker -->
+        <rect x="250" y="16" width="240" height="232" rx="12" class="d-box"/>
+        <text x="370" y="40" class="d-t d-b" text-anchor="middle">broker</text>
+        <text x="370" y="57" class="d-m" text-anchor="middle">Redis DB 0</text>
+        <rect x="264" y="72" width="212" height="40" rx="6" class="d-row"/>
+        <text x="276" y="96" class="d-m d-ink">default</text>
+        <rect x="404" y="81" width="18" height="22" rx="3" class="d-hot"/>
+        <rect x="426" y="81" width="18" height="22" rx="3" class="d-hot"/>
+        <rect x="448" y="81" width="18" height="22" rx="3" class="d-hot"/>
+        <rect x="264" y="130" width="212" height="40" rx="6" class="d-row"/>
+        <text x="276" y="154" class="d-m d-ink">emails</text>
+        <rect x="426" y="139" width="18" height="22" rx="3" class="d-hot"/>
+        <rect x="448" y="139" width="18" height="22" rx="3" class="d-hot"/>
+        <rect x="264" y="188" width="212" height="40" rx="6" class="d-row"/>
+        <text x="276" y="212" class="d-m d-ink">heavy</text>
+        <rect x="448" y="197" width="18" height="22" rx="3" class="d-hot"/>
+        <!-- worker general -->
+        <rect x="570" y="28" width="174" height="100" rx="8" class="d-box"/>
+        <text x="657" y="52" class="d-t d-b" text-anchor="middle">worker: general</text>
+        <text x="657" y="70" class="d-m" text-anchor="middle">-Q default,emails</text>
+        <text x="657" y="86" class="d-m" text-anchor="middle">-c 8</text>
+        <rect x="586" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="604" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="622" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="640" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="658" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="676" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="694" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="712" y="98" width="14" height="14" rx="2" class="d-proc"/>
+        <!-- worker heavy -->
+        <rect x="570" y="150" width="174" height="100" rx="8" class="d-box"/>
+        <text x="657" y="174" class="d-t d-b" text-anchor="middle">worker: heavy</text>
+        <text x="657" y="192" class="d-m" text-anchor="middle">-Q heavy</text>
+        <text x="657" y="208" class="d-m" text-anchor="middle">-c 2</text>
+        <rect x="640" y="220" width="14" height="14" rx="2" class="d-proc"/>
+        <rect x="658" y="220" width="14" height="14" rx="2" class="d-proc"/>
+        <!-- broker to workers -->
+        <line x1="476" y1="92" x2="567" y2="68" class="d-la" marker-end="url(#m-acc)"/>
+        <line x1="476" y1="150" x2="567" y2="98" class="d-la" marker-end="url(#m-acc)"/>
+        <line x1="476" y1="208" x2="567" y2="200" class="d-la" marker-end="url(#m-acc)"/>
+        <!-- result backend -->
+        <rect x="570" y="272" width="174" height="46" rx="8" class="d-box"/>
+        <text x="657" y="292" class="d-t d-b" text-anchor="middle">result backend</text>
+        <text x="657" y="309" class="d-m" text-anchor="middle">Redis DB 1</text>
+        <line x1="604" y1="250" x2="604" y2="269" class="d-l" marker-end="url(#m-mute)"/>
+        <text x="612" y="264" class="d-m">results</text>
+      </svg>
+    </div>
+    <figcaption>Producers and Beat publish task messages into queues on the broker. Each worker reads the queues it was started with and runs tasks in its pool (the filled squares). Both workers write return values to the result backend, where the producer can look them up by task id.</figcaption>
+  </figure>
+
+  <div class="tw free">
+    <table>
+      <thead><tr><th>Entity</th><th>What it is</th><th>Where it lives</th></tr></thead>
+      <tbody>
+        <tr><td>Producer</td><td>Any code that calls a task, such as a web request handler. Celery's docs also call it the <em>client</em>.</td><td>Your app's processes</td></tr>
+        <tr><td>Task</td><td>A Python function registered with Celery through the <code>@app.task</code> decorator. It has a <strong>task name</strong>, by default its module path plus the function name: <code>proj.tasks.send_email</code>.</td><td>Your code, imported by producers and workers</td></tr>
+        <tr><td>Task message</td><td>One call to a task, written down: the task name, the arguments, a unique <strong>task id</strong> and options such as a delay.</td><td>Created by the producer, kept in a queue</td></tr>
+        <tr><td>Broker</td><td>The message server that holds task messages until a worker takes them: Redis or RabbitMQ. It is not part of Celery.</td><td>Its own deployment</td></tr>
+        <tr><td>Queue</td><td>A named, ordered holding area on the broker. With Celery's default routing, each task message goes to exactly one queue.</td><td>Inside the broker</td></tr>
+        <tr><td>Worker</td><td>A process started with <code>celery worker</code>. It takes task messages from the queues it was told to read and runs the tasks.</td><td>Its own deployment</td></tr>
+        <tr><td>Pool</td><td>The worker's child processes that actually run the tasks. Their number is the worker's <strong>concurrency</strong>.</td><td>Inside a worker</td></tr>
+        <tr><td>Result backend</td><td>Optional storage for each task's return value and state, looked up by task id.</td><td>Redis, a database, and others</td></tr>
+        <tr><td>Celery Beat</td><td>A scheduler process that sends task messages on a timetable.</td><td>Its own deployment, one instance</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="def">
+    <p class="box-label">The shift to make</p>
+    <p>Celery is a library, not a server. Producers, workers and Beat all import Celery and your task code. The only shared piece in the middle is the broker, and the broker is Redis or RabbitMQ, not Celery.</p>
+  </div>
+</section>
+
+<!-- ============ PART 3 ============ -->
+<section id="life">
+  <p class="part">Part 3</p>
+  <h2>One task's life, end to end</h2>
+  <p>Here is everything that happens for one call. The code comes from the project in Part 5.</p>
+<pre><code>result = send_email.delay(42, "Welcome")   <span class="c"># returns immediately</span>
+result.id                                  <span class="c"># the task id, a UUID</span>
+result.get(timeout=30)                     <span class="c"># optional: wait for the return value</span></code></pre>
+  <ol class="steps">
+    <li><strong>The producer builds a task message.</strong> Inside the producer's process, Celery writes down the task name (<code>proj.tasks.send_email</code>), the arguments and a new task id, and serializes them as JSON, Celery's default format. It also decides which queue the message goes to (Part 6).</li>
+    <li><strong>It publishes the message to the broker.</strong> <code>.delay()</code> returns an <code>AsyncResult</code> right away, a handle that holds the task id. The producer doesn't wait for the task to run.</li>
+    <li><strong>The message waits in its queue</strong> until a worker that reads that queue takes it.</li>
+    <li><strong>A worker runs it.</strong> The worker hands the message to one of its pool processes. That process looks up the task by name among the tasks it imported at startup, and calls the function with the arguments.</li>
+    <li><strong>The worker acks the message.</strong> An <em>ack</em> (acknowledgement) tells the broker "this message is handled, delete it". By default Celery sends the ack right before the task runs. Part 11 shows why you may want it after.</li>
+    <li><strong>The result is stored.</strong> If a result backend is configured, the worker stores the return value and the final state (<code>SUCCESS</code> or <code>FAILURE</code>) under the task id. That is what <code>result.get()</code> reads.</li>
+  </ol>
+
+  <div class="note">
+    <p class="box-label">Gotcha</p>
+    <p>The message carries only the task's name, never its code. A worker that has no task registered under that name logs an "unregistered task" error and doesn't run it. Deploy workers with the same code as the producers, and be careful when renaming task functions while messages are still queued.</p>
+  </div>
+</section>
+
+<!-- ============ PART 4 ============ -->
+<section id="unit">
+  <p class="part">Part 4</p>
+  <h2>A task is one unit</h2>
+  <p>Celery sees a task as a single unit. It knows when a worker took the task message, and whether the function returned or raised. It knows nothing about what happens in between.</p>
+  <p>Say a task does three things: charge a card, write a row, send an email. If the worker dies after the second, Celery has no record that the first two happened. The best Celery can do is run the whole function again from its first line, which charges the card a second time. Even that rerun only happens if the message is delivered again, which Part 11 covers.</p>
+
+  <div class="def">
+    <p class="box-label">Terminology</p>
+    <p>Celery's unit of work is the <strong>task</strong>, and there is no smaller one. Celery has no concept of a "step" inside a task. When this doc talks about one run of a task, it says the worker <em>runs the task message</em>.</p>
+  </div>
+
+  <p>If a task has parts that must not repeat, you have three options:</p>
+  <ul>
+    <li><strong>Split it into several tasks</strong>, so each part is its own unit. Part 9 shows how to connect them.</li>
+    <li><strong>Save progress yourself</strong>, for example in your database, and skip finished parts at the start of the task.</li>
+    <li><strong>Make each part safe to repeat</strong>, so running it twice has the same effect as once (Part 11).</li>
+  </ul>
+
+  <aside class="qa" id="q-unit">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">So a Celery task is one function as a whole, with no steps inside it? What if I want checkpoints inside a task?</p>
+    <div class="qa-a">
+      <p>Yes, a task is one function as a whole. You can write several stages inside it, but Celery records none of them, so a rerun starts from the top. Checkpoints inside a task are yours to build: store progress somewhere durable and check it when the task starts.</p>
+    </div>
+  </aside>
+</section>
+
+<!-- ============ PART 5 ============ -->
+<section id="project">
+  <p class="part">Part 5</p>
+  <h2>A first project</h2>
+  <p>A minimal project has three files: the app, the tasks, and some code that sends tasks.</p>
+<pre><code>pip install "celery[redis]"</code></pre>
+<pre><code>proj/
+├── __init__.py
+├── celery_app.py   <span class="c"># the Celery app and its config</span>
+├── tasks.py        <span class="c"># task definitions</span>
+└── producer.py     <span class="c"># code that sends tasks</span></code></pre>
+
+  <h3>The app</h3>
+  <p>The <strong>app</strong> is the <code>Celery(...)</code> object. It holds the configuration and the registry of tasks. Every process that sends or runs tasks imports it.</p>
+  <p class="fname">proj/celery_app.py</p>
+<pre><code>from celery import Celery
+
+app = Celery(
+    "proj",
+    broker="redis://localhost:6379/0",
+    backend="redis://localhost:6379/1",   <span class="c"># optional: only needed if you read results</span>
+    include=["proj.tasks"],               <span class="c"># modules a worker imports at startup</span>
+)</code></pre>
+
+  <h3>The tasks</h3>
+  <p class="fname">proj/tasks.py</p>
+<pre><code>from proj.celery_app import app
+
+@app.task(autoretry_for=(ConnectionError,), retry_backoff=True, max_retries=5)
+def send_email(user_id: int, subject: str) -&gt; None:
+    ...
+
+@app.task
+def resize_image(path: str, width: int) -&gt; str:
+    ...
+    return "out/a-200.png"
+
+@app.task
+def cleanup() -&gt; None:
+    ...</code></pre>
+  <ul>
+    <li><code>@app.task</code> registers the function in the app's registry under its task name.</li>
+    <li>Calling <code>send_email(42, "Welcome")</code> directly still runs it in the current process, like any function. Only <code>.delay()</code> or <code>.apply_async()</code> sends a task message.</li>
+    <li><strong>Retries are opt-in.</strong> <code>autoretry_for</code> lists the exceptions that trigger a retry, <code>retry_backoff=True</code> waits exponentially longer between tries (with random jitter by default), and <code>max_retries</code> caps them. Each retry sends the task message again, with the same task id, delayed by the backoff.</li>
+  </ul>
+
+  <h3>Sending tasks</h3>
+  <p class="fname">proj/producer.py</p>
+<pre><code>from proj.tasks import send_email, resize_image
+
+send_email.delay(42, "Welcome")
+
+r = resize_image.apply_async(
+    args=["a.png", 200],
+    countdown=10,          <span class="c"># run no earlier than 10 s from now</span>
+)
+print(r.get(timeout=30))   <span class="c"># blocks; needs the result backend</span></code></pre>
+  <p><code>.delay(*args)</code> is shorthand for <code>.apply_async(args=...)</code> with no options. Use <code>apply_async</code> when you need options such as <code>countdown</code>, or <code>queue</code> (Part 6). With a countdown, the message reaches a worker right away, and the worker holds it until the time comes.</p>
+
+  <h3>Starting a worker</h3>
+  <p>A worker is not defined in your code. It is a process you start from the command line:</p>
+<pre><code>celery -A proj.celery_app worker --loglevel=INFO</code></pre>
+  <ul>
+    <li><code>-A</code> names the app. The worker imports it, which imports the modules in <code>include</code> and registers their tasks.</li>
+    <li>The worker then starts its pool. By default the pool is made of child processes (the <em>prefork</em> pool), and <code>-c</code> sets how many. The default is the number of CPU cores.</li>
+    <li>With no queues configured, every task message goes to one queue named <code>celery</code>, and the worker reads that queue.</li>
+  </ul>
+</section>
+
+<!-- ============ PART 6 ============ -->
+<section id="routing">
+  <p class="part">Part 6</p>
+  <h2>Queues and routing</h2>
+  <p>With a single queue, a burst of slow image resizes sits in front of the emails, and the emails wait. Separate queues let you give each kind of work its own workers: many processes for quick emails, a few for heavy images.</p>
+
+  <h3>Declaring queues and routes</h3>
+  <p>Add this to <code>celery_app.py</code>. <code>Queue</code> comes from <strong>Kombu</strong>, the messaging library Celery uses to talk to brokers.</p>
+<pre><code>from kombu import Queue
+
+app.conf.update(
+    task_queues=(
+        Queue("default"),
+        Queue("emails"),
+        Queue("heavy"),
+    ),
+    task_default_queue="default",
+    task_routes={
+        "proj.tasks.send_email":   {"queue": "emails"},
+        "proj.tasks.resize_image": {"queue": "heavy"},
+    },
+)</code></pre>
+  <ul>
+    <li><code>task_queues</code> lists the queues this app knows about.</li>
+    <li><code>task_default_queue</code> is where a task goes when nothing else picks a queue. Here <code>cleanup</code> goes to <code>default</code>.</li>
+    <li><code>task_routes</code> maps task names to queues.</li>
+  </ul>
+  <p>Celery picks the queue for each task message in this order:</p>
+  <ol class="steps">
+    <li>A <code>queue=</code> option passed to <code>apply_async</code>.</li>
+    <li>A matching entry in <code>task_routes</code>.</li>
+    <li><code>task_default_queue</code>.</li>
+  </ol>
+  <p>A name that isn't in <code>task_queues</code> still works: <code>task_create_missing_queues</code> is on by default, so Celery adds the queue as soon as something routes to it.</p>
+
+  <h3>Choosing queues for workers</h3>
+  <p>Each worker reads the queues you list with <code>-Q</code>. Without <code>-Q</code>, it reads every queue in <code>task_queues</code>.</p>
+<pre><code>celery -A proj.celery_app worker -Q default,emails -c 8 -n general@%h --loglevel=INFO</code></pre>
+<pre><code>celery -A proj.celery_app worker -Q heavy -c 2 -n heavy@%h --loglevel=INFO</code></pre>
+  <p><code>-n</code> gives each worker a unique node name. <code>%h</code> expands to the host name. Several workers can read the same queue, and each task message goes to only one of them, so adding workers is how you scale.</p>
+
+  <aside class="qa" id="q-routing">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">Who maintains the routing? We define it in <code>celery_app.py</code>, so how does the producer know which queue to send a task to?</p>
+    <div class="qa-a">
+      <p>The producer decides, inside its own process. It imports <code>proj.tasks</code>, which imports <code>proj.celery_app</code>, so it has its own copy of the config, <code>task_routes</code> included. When you call <code>.delay()</code>, Celery applies the order above in the producer's process and publishes the message to the chosen queue. No server keeps track of routes. The broker only stores what it is given.</p>
+      <p>A producer that doesn't have your task code, such as a different service, can still send a task by name. It needs a <code>Celery</code> app with the same broker URL and routes:</p>
+<pre><code>app.send_task("proj.tasks.send_email", args=[42, "Welcome"])</code></pre>
+    </div>
+  </aside>
+
+  <div class="note">
+    <p class="box-label">Gotcha</p>
+    <p>Nothing checks that the producers' routes match the workers' <code>-Q</code> lists. If a producer sends to a queue no worker reads, the task messages pile up silently. Keep producers and workers on the same code and config, usually one Docker image.</p>
+  </div>
+</section>
+
+<!-- ============ PART 7 ============ -->
+<section id="brokers">
+  <p class="part">Part 7</p>
+  <h2>Where queues live: Redis vs RabbitMQ</h2>
+  <p>A queue is a broker concept, so what it looks like depends on the broker.</p>
+
+  <h3>Redis</h3>
+  <p>On Redis, a queue is a <strong>Redis list</strong> whose key is the queue's name, such as <code>emails</code>.</p>
+  <ul>
+    <li>The producer adds each task message to the left end of the list with <code>LPUSH</code>.</li>
+    <li>A worker waits on the right end with <code>BRPOP</code>, which blocks until an item appears and then removes it. Together they give first-in, first-out order.</li>
+    <li>Redis creates a list on its first push and deletes it when it becomes empty. An idle queue doesn't show up in <code>KEYS</code>, and <code>LLEN emails</code> returns 0. Celery's docs suggest a dedicated Redis database for the broker, so its keys don't mix with your app's.</li>
+  </ul>
+
+  <aside class="qa" id="q-redis">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">Who creates those queues in Redis? Is that a one-off thing?</p>
+    <div class="qa-a">
+      <p>Nobody creates them, and there is no setup step. Redis has no queue object; the list appears the moment the first task message is pushed onto it, and disappears when it empties.</p>
+    </div>
+  </aside>
+
+  <h3>Unacked messages and the visibility timeout</h3>
+  <p>When a worker takes a task message from a list, Kombu also keeps a copy in a separate Redis hash (<code>unacked</code>) until the worker acks it. If a message stays unacked longer than the <strong>visibility timeout</strong>, Kombu assumes the worker died and puts the message back on its queue, where another worker can take it. The default visibility timeout is one hour.</p>
+
+  <div class="note">
+    <p class="box-label">Gotcha</p>
+    <p>A task message that legitimately stays unacked for more than an hour runs twice. Two common cases: a <code>countdown</code> longer than an hour (the worker holds the message unacked until it's due), and a task that runs longer than an hour with late acks (Part 11). Raise the limit with <code>broker_transport_options={"visibility_timeout": 7200}</code>, in seconds.</p>
+  </div>
+
+  <h3>RabbitMQ</h3>
+  <p>RabbitMQ speaks AMQP, which adds three terms:</p>
+  <ul>
+    <li><strong>Exchange:</strong> a router inside RabbitMQ. Producers publish to an exchange, never directly to a queue.</li>
+    <li><strong>Binding:</strong> a rule that connects an exchange to a queue.</li>
+    <li><strong>Routing key:</strong> a label on each message. The exchange compares it with its bindings to choose the queue.</li>
+  </ul>
+  <p>RabbitMQ has a nameless <em>default exchange</em> that delivers each message to the queue whose name equals the routing key. With Celery's default settings, a task routed to <code>emails</code> is published to that default exchange with the routing key <code>emails</code>. So for this setup you never manage exchanges or bindings yourself.</p>
+  <p>Unlike Redis lists, RabbitMQ queues are real objects on the broker, and a queue must exist before a message can be delivered to it. A message whose queue doesn't exist is dropped silently.</p>
+
+  <aside class="qa" id="q-rabbit">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">If the broker is RabbitMQ, don't we need to create those queues beforehand, as a one-off?</p>
+    <div class="qa-a">
+      <p>No. Celery <em>declares</em> them at runtime. Declaring a queue creates it if it is missing, and does nothing if it already exists with the same settings.</p>
+      <ul>
+        <li><strong>Workers</strong> declare every queue they read when they start.</li>
+        <li><strong>Producers</strong> declare a queue before sending the first task message to it on a connection. That's why a task sent before any worker has started isn't lost: the queue already exists, and the message waits in it.</li>
+      </ul>
+      <p>Celery's queues are durable and its messages persistent by default, so queued task messages survive a RabbitMQ restart.</p>
+    </div>
+  </aside>
+
+  <p>Two cases still need work outside Celery:</p>
+  <ul>
+    <li><strong>A locked-down broker.</strong> If Celery's RabbitMQ user isn't allowed to create resources (the <em>configure</em> permission), an operator creates the queues ahead of time, for example with a definitions file or Terraform.</li>
+    <li><strong>Changing a queue's settings.</strong> Declaring an existing queue with different arguments, such as switching to a quorum queue or adding a message TTL, fails with <code>PRECONDITION_FAILED</code>. The fix is to delete and re-create the queue, or to set the option through a RabbitMQ policy instead.</li>
+  </ul>
+  <p>RabbitMQ has no visibility timeout. An unacked message goes back to its queue when the worker's connection closes. It does limit how long a worker may hold a message unacked: past <code>consumer_timeout</code> (30 minutes by default in recent versions), RabbitMQ closes the worker's channel and the message goes back to the queue. Long countdowns hit this limit the same way they hit Redis's visibility timeout.</p>
+</section>
+
+<!-- ============ PART 8 ============ -->
+<section id="beat">
+  <p class="part">Part 8</p>
+  <h2>Beat: periodic tasks</h2>
+  <p>Some tasks should run on a timetable rather than in response to a user, such as a nightly cleanup. <strong>Celery Beat</strong> is a separate, long-running process that holds a schedule. On every tick it checks which entries are due and publishes a task message for each one, exactly as a producer's <code>apply_async</code> would.</p>
+<pre><code>from celery.schedules import crontab
+
+app.conf.beat_schedule = {
+    "nightly-cleanup": {
+        "task": "proj.tasks.cleanup",
+        "schedule": crontab(hour=3, minute=0),
+        <span class="c"># "options": {"queue": "default"},   optional: override the routing</span>
+    },
+}</code></pre>
+<pre><code>celery -A proj.celery_app beat --loglevel=INFO</code></pre>
+  <ul>
+    <li><code>schedule</code> takes a <code>crontab</code>, a number of seconds, or a <code>timedelta</code>. Crontab times are in UTC unless you set the app's <code>timezone</code>.</li>
+    <li>Beat routes its task messages with the same rules as any producer: <code>task_routes</code>, or the entry's <code>options</code>.</li>
+    <li>Beat stores each entry's last run time, so a restart doesn't lose track. By default it uses a local file named <code>celerybeat-schedule</code>. The <code>django-celery-beat</code> package keeps the schedule in a database instead.</li>
+    <li><strong>Run exactly one Beat.</strong> Two Beats each send every due entry, so every periodic task runs twice.</li>
+    <li>For development only, <code>celery worker -B</code> runs Beat inside a worker process.</li>
+  </ul>
+
+  <aside class="qa" id="q-beat">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">Is Beat basically a daemon that schedules tasks by pushing them onto a queue?</p>
+    <div class="qa-a">
+      <p>Yes. Beat publishes task messages and nothing else. It never runs a task; a worker that reads the target queue does.</p>
+    </div>
+  </aside>
+</section>
+
+<!-- ============ PART 9 ============ -->
+<section id="canvas">
+  <p class="part">Part 9</p>
+  <h2>Chains, groups and chords</h2>
+  <p>Part 4 suggested splitting work into several tasks. Celery's <em>canvas</em> connects them. It starts from a <strong>signature</strong>: a task call packed into an object without being sent. <code>resize_image.s("a.png", 200)</code> is a signature; <code>.delay()</code> on it sends it.</p>
+  <p>Two more tasks for the examples:</p>
+<pre><code>@app.task
+def upload(path: str) -&gt; str:
+    ...
+    return "https://cdn.example.com/a-200.png"
+
+@app.task
+def report(paths: list[str]) -&gt; None:
+    ...</code></pre>
+<pre><code>from celery import chain, group, chord
+
+paths = ["a.png", "b.png", "c.png"]
+
+<span class="c"># chain: one after another; each result becomes the first argument of the next</span>
+chain(resize_image.s("a.png", 200), upload.s()).delay()
+
+<span class="c"># group: all at once, in parallel</span>
+group(resize_image.s(p, 200) for p in paths).delay()
+
+<span class="c"># chord: a group, then one callback that receives the list of results</span>
+chord([resize_image.s(p, 200) for p in paths], report.s()).delay()</code></pre>
+  <ul>
+    <li><strong>Chain:</strong> the rest of the chain travels inside the task message. When a task finishes, the worker that ran it sends the next task message.</li>
+    <li><strong>Group:</strong> sends all the task messages at once. Any free workers pick them up.</li>
+    <li><strong>Chord:</strong> needs a result backend, which Celery uses to track when every task in the group has finished. The callback is sent then, with the list of results.</li>
+  </ul>
+  <p>The limits follow from Part 4. The shape of a canvas is fixed when you build it. Celery keeps no record of the overall process, so if a task in a chain fails for good, the remaining tasks never run and nothing resumes the chain later. To decide the next task from a result, the task itself calls <code>.delay()</code> on it. Never wait on another task's <code>.get()</code> inside a task: Celery raises an error by default, because a pool process blocked on another task can deadlock the workers.</p>
+</section>
+
+<!-- ============ PART 10 ============ -->
+<section id="deploy">
+  <p class="part">Part 10</p>
+  <h2>Deployments</h2>
+
+  <aside class="qa" id="q-deploy">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">How many deployments do we have? There's the Celery app, the workers, and Celery itself?</p>
+    <div class="qa-a">
+      <p>There is no "Celery itself" to deploy, and the app isn't a deployment either. The app is a Python object that every process builds when it imports your code. What you deploy is the broker plus the processes that use the app.</p>
+    </div>
+  </aside>
+
+  <div class="tw free">
+    <table>
+      <thead><tr><th>Deployment</th><th>What it runs</th><th>Replicas</th></tr></thead>
+      <tbody>
+        <tr><td>Redis</td><td>The broker (DB 0) and the result backend (DB 1). They can also be separate servers.</td><td>1</td></tr>
+        <tr><td>Worker: general</td><td><code>celery -A proj.celery_app worker -Q default,emails</code></td><td>Scale as needed</td></tr>
+        <tr><td>Worker: heavy</td><td><code>celery -A proj.celery_app worker -Q heavy</code></td><td>Scale as needed</td></tr>
+        <tr><td>Beat</td><td><code>celery -A proj.celery_app beat</code></td><td>Exactly 1</td></tr>
+        <tr><td>Producer</td><td>Your existing app, which imports <code>proj.tasks</code> and calls <code>.delay()</code></td><td>Already exists</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li>The workers, Beat and the producer usually share one codebase and one Docker image. Only the start command differs.</li>
+    <li>Optional: <strong>Flower</strong>, a web UI for watching workers and tasks (<code>pip install flower</code>, then <code>celery -A proj.celery_app flower</code>).</li>
+  </ul>
+</section>
+
+<!-- ============ PART 11 ============ -->
+<section id="reliability">
+  <p class="part">Part 11</p>
+  <h2>Reliability</h2>
+
+  <h3>When the ack happens</h3>
+  <p>Part 3 said the worker acks a task message right before running the task. That default decides what happens when a worker dies halfway through:</p>
+  <ul>
+    <li><strong>Ack before the task runs (the default).</strong> The broker has already deleted the message, so the task is lost. Each task message runs at most once.</li>
+    <li><strong>Ack after the task finishes</strong> (<code>task_acks_late=True</code>). The message is still unacked, so the broker delivers it again: on Redis after the visibility timeout, on RabbitMQ as soon as the worker's connection closes. Each task message runs at least once.</li>
+  </ul>
+  <p>One more setting completes late acks. If a pool process is killed outright, for example by the out-of-memory killer, the worker acks the message anyway by default. <code>task_reject_on_worker_lost=True</code> puts it back on the queue instead. A task that always crashes its process will then loop, so watch for that.</p>
+
+  <h3>Prefetch</h3>
+  <p>A worker reserves task messages ahead of time: up to its concurrency times <code>worker_prefetch_multiplier</code>, which is 4 by default. For quick tasks this saves round trips. For long tasks, the reserved messages wait behind busy pool processes while other workers sit idle. Set the multiplier to 1 for workers that run long tasks.</p>
+
+  <aside class="qa" id="q-hol">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">Does Celery with Redis suffer from head-of-line blocking?</p>
+    <div class="qa-a">
+      <p>Not in the queue itself, but prefetch can cause it. <em>Head-of-line blocking</em> means a message at the front of a queue that can't be processed yet holds up the ready messages behind it. A Kafka partition is the classic case: it is read in order, so one slow message holds up the partition.</p>
+      <ul>
+        <li><strong>The queue doesn't block.</strong> Celery promises no processing order across workers. Every free pool process, on any worker, takes the next task message, so a slow task occupies one process while the others keep going. Inside a worker, a task message goes only to an idle pool process; this "fair" scheduling has been the default since Celery 4.</li>
+        <li><strong>Prefetch does.</strong> Task messages a worker has reserved belong to that worker alone. A worker with <code>-c 2</code> and the default multiplier of 4 holds up to 8 reserved messages. If its two processes start 10-minute tasks, the messages reserved behind them wait 10 minutes, while other workers sit idle. On Redis, a reserved message that waits past the visibility timeout is also put back on the queue and runs twice.</li>
+        <li><strong>The fix</strong> is <code>worker_prefetch_multiplier=1</code> together with <code>task_acks_late=True</code>, so a worker reserves only as many messages as it has pool processes. With the default early ack, the multiplier alone still lets each process hold one extra reserved message.</li>
+      </ul>
+      <p>A related problem is <em>starvation</em>: slow and fast tasks share one queue, and every pool process is busy with a slow one, so the fast ones wait. No single message is blocking; the workers have simply run out of free processes. Separate queues with their own workers fix it (Part 6).</p>
+    </div>
+  </aside>
+
+  <h3>Make tasks idempotent</h3>
+  <p>With late acks and retries, a task can run more than once. Design it to be <strong>idempotent</strong>: running it twice has the same effect as running it once. The task id is a good key, because a redelivered or retried message keeps the same id. <code>bind=True</code> gives the task access to it through <code>self.request.id</code>:</p>
+<pre><code>@app.task(bind=True, acks_late=True)
+def send_email(self, user_id: int, subject: str) -&gt; None:
+    if already_sent(self.request.id):    <span class="c"># your own table, keyed by task id</span>
+        return
+    deliver(user_id, subject)
+    mark_sent(self.request.id)</code></pre>
+  <p>This narrows duplicates but can't remove them: a crash between <code>deliver</code> and <code>mark_sent</code> still sends twice. Full protection needs the receiving system to deduplicate, for example an email provider that accepts an idempotency key.</p>
+
+  <p>For workers that run long or important tasks:</p>
+<pre><code>app.conf.update(
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+)</code></pre>
+</section>
+
+<!-- ============ PART 12 ============ -->
+<section id="summary">
+  <p class="part">Part 12</p>
+  <h2>The model in six lines</h2>
+  <ol class="model">
+    <li>A task is a Python function registered with <code>@app.task</code>. Calling <code>.delay()</code> turns one call into a task message.</li>
+    <li>The producer picks the task message's queue, using the config it imported.</li>
+    <li>The broker, Redis or RabbitMQ, holds the queues. Celery has no server of its own.</li>
+    <li>A worker is a process you start. It reads the queues you list with <code>-Q</code> and runs each task in its pool.</li>
+    <li>A task is one unit. A rerun starts from its first line, so make tasks idempotent.</li>
+    <li>Beat is one process that publishes task messages on a timetable. It never runs tasks.</li>
+  </ol>
+
+  <h3 id="template">The complete template</h3>
+  <p>Everything from Parts 5 to 11 in one <code>celery_app.py</code>:</p>
+<pre><code>from celery import Celery
+from celery.schedules import crontab
+from kombu import Queue
+
+app = Celery(
+    "proj",
+    broker="redis://localhost:6379/0",
+    backend="redis://localhost:6379/1",
+    include=["proj.tasks"],
+)
+
+app.conf.update(
+    <span class="c"># queues and routing (Part 6)</span>
+    task_queues=(Queue("default"), Queue("emails"), Queue("heavy")),
+    task_default_queue="default",
+    task_routes={
+        "proj.tasks.send_email":   {"queue": "emails"},
+        "proj.tasks.resize_image": {"queue": "heavy"},
+    },
+
+    <span class="c"># reliability (Part 11)</span>
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+
+    <span class="c"># Redis: longer than your longest task or countdown (Part 7)</span>
+    broker_transport_options={"visibility_timeout": 7200},
+
+    <span class="c"># periodic tasks (Part 8)</span>
+    beat_schedule={
+        "nightly-cleanup": {
+            "task": "proj.tasks.cleanup",
+            "schedule": crontab(hour=3, minute=0),
+        },
+    },
+)</code></pre>
+
+  <h3 id="questions">All questions in this doc</h3>
+  <ol class="qlist">
+    <li><a href="#q-unit">Is a task one function as a whole, with no steps inside? What about checkpoints?</a></li>
+    <li><a href="#q-routing">Who maintains the routing, and how does the producer know which queue to use?</a></li>
+    <li><a href="#q-redis">Who creates the queues in Redis? Is it a one-off?</a></li>
+    <li><a href="#q-rabbit">With RabbitMQ, don't we need to create the queues beforehand?</a></li>
+    <li><a href="#q-beat">Is Beat a daemon that pushes tasks onto a queue?</a></li>
+    <li><a href="#q-deploy">How many deployments are there?</a></li>
+    <li><a href="#q-hol">Does Celery with Redis suffer from head-of-line blocking?</a></li>
+  </ol>
+
+  <p class="foot">Settings and defaults are as of Celery 5.x, with Kombu's Redis and RabbitMQ transports. Check the docs for your version before relying on a specific default.</p>
+</section>
+
+</main>
+</div>
+
+<script>
+(function(){
+  try{
+    var links=[].slice.call(document.querySelectorAll('.toc a'));
+    var byId={};
+    links.forEach(function(a){byId[a.getAttribute('href').slice(1)]=a;});
+    if(!('IntersectionObserver' in window)) return;
+    var obs=new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if(e.isIntersecting && byId[e.target.id]){
+          links.forEach(function(l){l.classList.remove('on');});
+          byId[e.target.id].classList.add('on');
+        }
+      });
+    },{rootMargin:'-15% 0px -75% 0px'});
+    document.querySelectorAll('main > section[id]').forEach(function(s){obs.observe(s);});
+  }catch(e){}
+})();
+</script>
+
+</body></html>
