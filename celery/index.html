@@ -483,7 +483,8 @@ app.conf.update(
   <p>On Redis, a queue is a <strong>Redis list</strong> whose key is the queue's name, such as <code>emails</code>.</p>
   <ul>
     <li>The producer adds each task message to the left end of the list with <code>LPUSH</code>.</li>
-    <li>A worker waits on the right end with <code>BRPOP</code>, which blocks until an item appears and then removes it. Together they give first-in, first-out order.</li>
+    <li>A worker takes task messages from the right end with <code>BRPOP</code>. If the list is empty, <code>BRPOP</code> blocks until an item appears, then removes and returns it. Pushing on the left and popping on the right gives first-in, first-out order. (<code>BLPOP</code> pops from the left, so <code>LPUSH</code> with <code>BLPOP</code> would give last-in, first-out.)</li>
+    <li><code>BRPOP</code> can wait on several lists at once. It checks them in the order given and pops from the first one that isn't empty. A worker that reads several queues, such as <code>-Q default,emails</code>, uses one <code>BRPOP</code> over all of their lists.</li>
     <li>Redis creates a list on its first push and deletes it when it becomes empty. An idle queue doesn't show up in <code>KEYS</code>, and <code>LLEN emails</code> returns 0. Celery's docs suggest a dedicated Redis database for the broker, so its keys don't mix with your app's.</li>
   </ul>
 
@@ -492,6 +493,44 @@ app.conf.update(
     <p class="qa-q">Who creates those queues in Redis? Is that a one-off thing?</p>
     <div class="qa-a">
       <p>Nobody creates them, and there is no setup step. Redis has no queue object; the list appears the moment the first task message is pushed onto it, and disappears when it empties.</p>
+    </div>
+  </aside>
+
+  <h3 id="priorities">Priorities within one queue</h3>
+  <p>A plain list hands out its oldest message first. If 1,000 newsletters are queued in <code>emails</code>, a password-reset email sent after them waits behind all of them.</p>
+  <p>Kombu gets around this by keeping <strong>several Redis lists for one queue</strong>, one per priority level. Picture a bank with an urgent line and a normal line: the teller serves the urgent line first, and takes someone from the normal line only when the urgent line is empty.</p>
+  <ul>
+    <li>The producer pushes each task message onto the list for its priority.</li>
+    <li>The worker puts the most urgent list first in its <code>BRPOP</code>. Because <code>BRPOP</code> pops from the first non-empty list in the order given, the worker always takes the most urgent message waiting.</li>
+  </ul>
+  <p>Kombu calls the levels <strong>priority steps</strong>. The defaults are 0, 3, 6 and 9, and on Redis <strong>0 is the most urgent</strong>, the opposite of RabbitMQ. The list for step 0 is named after the queue. The others add a separator and the step. This doc writes them as <code>emails:6</code>, but the real separator is two invisible characters, <code>\x06\x16</code>.</p>
+  <p>Simplified to two steps, with newsletters sent at priority 6 and a password reset at priority 0:</p>
+<pre><code>newsletter A, priority 6       →  LPUSH emails:6 A
+newsletter B, priority 6       →  LPUSH emails:6 B
+password reset, priority 0     →  LPUSH emails R
+
+worker: BRPOP emails emails:6  →  R    <span class="c"># emails is checked first</span>
+worker: BRPOP emails emails:6  →  A    <span class="c"># emails is empty now</span></code></pre>
+  <p>The password reset goes first even though it arrived last. The priority doesn't live inside one list. It comes from which list a message goes into, and from the order of the lists in <code>BRPOP</code>.</p>
+  <p>You set the priority per call, per task with <code>@app.task(priority=...)</code>, or for the whole app with <code>task_default_priority</code>:</p>
+<pre><code>send_email.apply_async(args=[7, "Monthly newsletter"], priority=6)</code></pre>
+  <p>A task message without a priority goes to step 0, the most urgent list. So in practice you leave normal work at the default and give less urgent work a higher number.</p>
+
+  <div class="note">
+    <p class="box-label">Limits</p>
+    <ul>
+      <li>Priorities 0 to 9 are mapped onto the four steps, so nearby values share a list. The <code>priority_steps</code> transport option changes the steps.</li>
+      <li>It is strict. If the urgent list never empties, the other lists are never served.</li>
+      <li>Prefetch (Part 11) weakens it: messages a worker has already reserved aren't overtaken by a later urgent one. Use <code>worker_prefetch_multiplier=1</code> with <code>task_acks_late=True</code>.</li>
+      <li><code>LLEN emails</code> counts only the step-0 list. The queue's real length is the sum over all of its lists.</li>
+    </ul>
+  </div>
+
+  <aside class="qa" id="q-priority">
+    <p class="qa-label">Question</p>
+    <p class="qa-q">So Kombu has a prioritizing mechanism even within the same queue?</p>
+    <div class="qa-a">
+      <p>Yes, on Redis. One Celery queue is stored as several Redis lists, one per priority step, and the worker's <code>BRPOP</code> checks the most urgent list first. RabbitMQ does the same job on the broker instead: a queue declared with <code>x-max-priority</code> keeps its own messages ordered by priority.</p>
     </div>
   </aside>
 
@@ -736,6 +775,7 @@ app.conf.update(
     <li><a href="#q-unit">Is a task one function as a whole, with no steps inside? What about checkpoints?</a></li>
     <li><a href="#q-routing">Who maintains the routing, and how does the producer know which queue to use?</a></li>
     <li><a href="#q-redis">Who creates the queues in Redis? Is it a one-off?</a></li>
+    <li><a href="#q-priority">Does Kombu prioritize messages within the same queue?</a></li>
     <li><a href="#q-rabbit">With RabbitMQ, don't we need to create the queues beforehand?</a></li>
     <li><a href="#q-beat">Is Beat a daemon that pushes tasks onto a queue?</a></li>
     <li><a href="#q-deploy">How many deployments are there?</a></li>
